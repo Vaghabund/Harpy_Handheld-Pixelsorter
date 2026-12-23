@@ -36,6 +36,25 @@ Kiosk app for a handheld pixel sorter: Raspberry Pi 5, 7" touchscreen, camera. W
 
 Units are millimetres. The parts are not pre-oriented for printing, so set the orientation and supports in your slicer.
 
+**Embedded nuts:** the front and the case have closed pockets for M2 hex nuts. Add a pause to the print at the height below, drop the nuts in, then resume. Pockets are 4.5 mm across flats and 2 mm high; a standard M2 nut is 4 mm wide and 1.6 mm high.
+
+| Part | Nuts | Side on the print bed | Pause at |
+|---|---|---|---|
+| Front | 4 | Outer face | 10.0 mm |
+| Case | 2 | Open side, facing the screen | 32.5 mm |
+| Case | 2 | Rear side | 19.0 mm |
+
+**Screws:**
+
+| Joint | Screws |
+|---|---|
+| Case to front | 4 × M2 × 12 mm |
+| Camera cover to case | 2 × M2 × 8 mm |
+| Camera module to cover | 4 × M2, hole spacing 21 × 12.5 mm |
+| Screen to front | 4 screws to match the threads of your display. Holes are 2.9 mm wide and 6.5 mm deep, with a 4.5 mm recess for the head |
+
+Dimensions, pause heights and screw sizes are measured from the STL files. Socket heads must be 4.5 mm wide or less.
+
 ## Install on the Pi
 
 Requires **Raspberry Pi OS Lite (64-bit)**. The app calls `sudo` for shutdown, reboot, service restarts and updates, so its user needs passwordless sudo.
