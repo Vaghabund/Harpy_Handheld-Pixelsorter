@@ -5,9 +5,12 @@ use std::io::Read;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::thread;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// Max decoded frames buffered between the stream thread and the UI
 const FRAME_QUEUE_CAPACITY: usize = 2;
+/// Pause before restarting a preview stream that failed or ended by itself
+const STREAM_RETRY_DELAY: Duration = Duration::from_secs(5);
 
 /// Camera controller for Raspberry Pi Camera v1.5 using libcamera
 /// Uses streaming approach for live preview + on-demand still capture
@@ -33,6 +36,8 @@ pub struct CameraController {
     stream_thread: Option<thread::JoinHandle<()>>,
     /// Whether streaming is active
     streaming_active: bool,
+    /// Don't restart a failed stream before this time
+    retry_at: Option<Instant>,
 }
 
 impl CameraController {
@@ -53,6 +58,7 @@ impl CameraController {
             frame_sender: None,
             stream_thread: None,
             streaming_active: false,
+            retry_at: None,
         };
 
         controller.initialize()?;
@@ -197,9 +203,24 @@ impl CameraController {
             return self.get_test_pattern().map(Some);
         }
 
+        // The reader thread only ends by itself when the camera process has stopped
+        if self.streaming_active && self.stream_thread.as_ref().is_some_and(|thread| thread.is_finished()) {
+            log::warn!("Camera stream ended unexpectedly, restarting it in {:?}", STREAM_RETRY_DELAY);
+            self.stop_streaming();
+            self.retry_at = Some(Instant::now() + STREAM_RETRY_DELAY);
+        }
+
         // Start streaming if not already active
         if !self.streaming_active {
-            self.start_streaming()?;
+            if self.retry_at.is_some_and(|at| Instant::now() < at) {
+                return Ok(None);
+            }
+            self.retry_at = None;
+            if let Err(e) = self.start_streaming() {
+                log::error!("Could not start the camera stream: {}", e);
+                self.retry_at = Some(Instant::now() + STREAM_RETRY_DELAY);
+                return Err(e);
+            }
         }
 
         // Drain old frames, keep only the latest
@@ -289,5 +310,35 @@ impl Drop for CameraController {
         if Path::new(&self.temp_capture_path).exists() {
             let _ = std::fs::remove_file(&self.temp_capture_path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ended_stream_is_restarted_after_a_pause() {
+        let mut camera = CameraController::new().unwrap();
+        camera.is_available = true;
+        camera.streaming_active = true;
+        let ended = thread::spawn(|| {});
+        while !ended.is_finished() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        camera.stream_thread = Some(ended);
+
+        // Notices the ended stream and waits instead of restarting on every frame
+        assert!(camera.get_fast_preview_image().unwrap().is_none());
+        assert!(!camera.streaming_active && camera.stream_thread.is_none());
+        assert!(camera.retry_at.is_some_and(|at| at > Instant::now()));
+        assert!(camera.get_fast_preview_image().unwrap().is_none());
+        assert!(!camera.streaming_active);
+
+        // After the pause it tries again: running, or waiting again without rpicam-vid
+        camera.retry_at = Some(Instant::now());
+        let restarted = camera.get_fast_preview_image().is_ok();
+        assert_eq!(camera.streaming_active, restarted);
+        assert_eq!(camera.retry_at.is_some(), !restarted);
     }
 }
