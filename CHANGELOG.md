@@ -32,6 +32,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - The camera preview restarts by itself if the camera process stops
 - Sleep mode saves power: the camera stops and the screen is no longer redrawn constantly
 - Sleep mode, USB detection and the low-battery exit also work while an image is open and nobody touches the screen
+- Long lists in the gallery and USB browser scroll when dragged by a row or image
 - Build on Windows
 - CI with current clippy versions
 
