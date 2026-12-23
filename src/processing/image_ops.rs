@@ -1,4 +1,5 @@
 use crate::PixelSorterApp;
+use crate::session::manager::AfterSave;
 use crate::ui::background::BackgroundTask;
 use eframe::egui;
 use image::RgbImage;
@@ -66,10 +67,12 @@ impl PixelSorterApp {
         });
     }
 
-    /// Discard any running or queued sort (e.g. when the source image is replaced)
+    /// Discard any running or queued sort, and a save waiting for it (e.g. when
+    /// the source image is replaced)
     pub fn cancel_sort(&mut self) {
         self.sort_job = None;
         self.sort_pending = false;
+        self.pending_save = None;
         self.is_processing = false;
     }
 
@@ -110,14 +113,26 @@ impl PixelSorterApp {
             }
             Some(Err(e)) => {
                 log::error!("Pixel sort failed: {}", e);
+                self.pending_save = None; // Don't save an outdated result
                 self.show_message(format!("❌ Sort failed: {}", e));
             }
-            None => log::error!("Pixel sort thread ended without a result"),
+            None => {
+                log::error!("Pixel sort thread ended without a result");
+                self.pending_save = None;
+                self.show_message("❌ Sort failed unexpectedly");
+            }
         }
 
         if self.sort_pending {
             self.sort_pending = false;
             self.apply_pixel_sort(ctx);
+        }
+        if self.sort_job.is_none() {
+            match self.pending_save.take() {
+                Some(AfterSave::Continue) => self.save_and_continue_iteration(ctx),
+                Some(AfterSave::Leave) => self.save_and_leave_edit(ctx),
+                None => {}
+            }
         }
     }
 

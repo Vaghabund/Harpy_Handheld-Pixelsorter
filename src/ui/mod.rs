@@ -7,7 +7,7 @@ use crate::system::UpdateManager;
 use crate::processing::{PixelSorter, SortingAlgorithm, SortingParameters};
 use crate::hardware::CameraController;
 use crate::processing::image_ops::SortJob;
-use crate::session::manager::UsbExportResult;
+use crate::session::manager::{AfterSave, UsbExportResult};
 use background::{take_finished, BackgroundTask};
 
 // Module declarations
@@ -25,6 +25,8 @@ mod indicators;
 mod viewport;
 mod camera;
 mod sheets;
+#[cfg(test)]
+mod edit_safety_tests;
 
 // Re-export public types
 pub use state::{Phase, DragState};
@@ -67,6 +69,13 @@ pub struct PixelSorterApp {
     /// The current image has edits that haven't been saved (Iterate) yet
     pub has_unsaved_changes: bool,
     pub show_new_session_dialog: bool,
+    /// A save waiting for the running sort, so it stores the latest settings
+    pub pending_save: Option<AfterSave>,
+    /// Image to edit (and whether it is already saved) once the user has
+    /// decided what to do with the current unsaved edit
+    pub pending_open: Option<(image::RgbImage, bool)>,
+    /// Folder holding one sub-folder per session
+    pub images_dir: std::path::PathBuf,
     
     // Export status
     pub export_message: Option<String>,
@@ -161,6 +170,9 @@ impl PixelSorterApp {
             current_session_folder: None,
             has_unsaved_changes: false,
             show_new_session_dialog: false,
+            pending_save: None,
+            pending_open: None,
+            images_dir: crate::system::paths::sorted_images_dir(),
             export_message: None,
             export_message_time: None,
             logo: None,

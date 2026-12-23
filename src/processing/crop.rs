@@ -9,6 +9,11 @@ impl PixelSorterApp {
         if matches!(&self.sort_job, Some(job) if job.target == SortTarget::Crop) {
             return; // Already applying a crop
         }
+        if self.pending_save.is_some() {
+            // Cropping replaces the running sort, which the save still needs
+            self.show_message("⏳ Still saving, try again");
+            return;
+        }
         let (Some(original), Some(crop_rect)) = (&self.original_image, self.crop_rect) else {
             return;
         };

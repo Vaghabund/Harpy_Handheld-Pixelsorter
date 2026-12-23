@@ -18,6 +18,9 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- Opening the gallery no longer drops an unsaved edit: closing it returns to the edit, and opening another image asks first
+- A failed save is no longer reported as saved
+- Saving while a sort is running stores the new result instead of the previous one
 - Build on Windows
 - CI with current clippy versions
 

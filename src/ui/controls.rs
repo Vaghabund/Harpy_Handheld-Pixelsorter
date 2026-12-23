@@ -457,7 +457,6 @@ impl PixelSorterApp {
                     if pill(ui, "Save", self.has_unsaved_changes, self.has_unsaved_changes, s) {
                         self.controls.panel = None;
                         self.save_and_continue_iteration(ctx);
-                        self.show_message(format!("✔ Saved · edit {:03}", self.iteration_counter));
                     }
                     if pill(ui, "Crop", false, false, s) {
                         self.controls.panel = None;

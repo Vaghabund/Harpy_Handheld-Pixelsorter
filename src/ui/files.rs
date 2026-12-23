@@ -74,7 +74,7 @@ struct OpenTask {
 impl PixelSorterApp {
     /// Show the saved sessions
     pub fn open_gallery(&mut self) {
-        self.files.sessions = library::list_sessions(&crate::system::paths::sorted_images_dir());
+        self.files.sessions = library::list_sessions(&self.images_dir);
         self.files.confirm_delete_session = None;
         self.files.viewer = None;
         self.enter_file_screen(Phase::Gallery);
@@ -102,14 +102,15 @@ impl PixelSorterApp {
         self.current_phase = phase;
     }
 
-    /// Back to the camera; frees thumbnails (the preview restarts streaming itself)
+    /// Back to the current edit, or to the camera if there is none; frees
+    /// thumbnails (the preview restarts streaming itself)
     pub fn close_file_screens(&mut self) {
         self.files.thumbnails.clear();
         self.files.viewer = None;
         self.files.open_task = None;
         self.files.sessions.clear();
         self.files.browse_entries.clear();
-        self.current_phase = Phase::Input;
+        self.current_phase = if self.original_image.is_some() { Phase::Edit } else { Phase::Input };
     }
 
     fn browse_to(&mut self, dir: PathBuf) -> bool {
@@ -136,10 +137,21 @@ impl PixelSorterApp {
         self.files.open_task = Some(OpenTask { purpose, path: path.to_path_buf(), task });
     }
 
-    /// Turn a decoded image into the edit source
-    fn edit_image(&mut self, ctx: &egui::Context, image: image::RgbImage, saved: bool) {
+    /// Edit a decoded image, asking first if the current edit is unsaved
+    pub(super) fn request_edit_image(&mut self, ctx: &egui::Context, image: image::RgbImage, saved: bool) {
+        if self.has_unsaved_edit() {
+            self.pending_open = Some((image, saved));
+            self.show_new_session_dialog = true;
+        } else {
+            self.edit_image(ctx, image, saved);
+        }
+    }
+
+    /// Turn a decoded image into the edit source, replacing the current edit
+    pub fn edit_image(&mut self, ctx: &egui::Context, image: image::RgbImage, saved: bool) {
         self.close_file_screens();
         self.cancel_sort();
+        self.capture_task = None; // A late photo must not replace this image
         // Further iterations go to a new session
         self.current_session_folder = None;
         self.iteration_counter = 0;
@@ -173,7 +185,7 @@ impl PixelSorterApp {
                         viewer.image = Some(image);
                     }
                 }
-                OpenPurpose::Edit { saved } => self.edit_image(ctx, image, saved),
+                OpenPurpose::Edit { saved } => self.request_edit_image(ctx, image, saved),
             },
             Some(Err(e)) => {
                 log::error!("Failed to open {}: {}", path.display(), e);
@@ -383,8 +395,9 @@ impl PixelSorterApp {
         if back.clicked() {
             self.files.viewer = None;
         } else if edit.clicked() {
-            if let Some(image) = self.files.viewer.as_mut().and_then(|v| v.image.take()) {
-                self.edit_image(ctx, image, true);
+            // Cloned, so the viewer still works if the user cancels
+            if let Some(image) = self.files.viewer.as_ref().and_then(|v| v.image.clone()) {
+                self.request_edit_image(ctx, image, true);
             }
         } else if delete.clicked() {
             if !confirm_delete {

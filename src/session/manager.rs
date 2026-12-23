@@ -6,6 +6,15 @@ use std::path::PathBuf;
 use chrono::{DateTime, Local};
 use crate::processing::SortingAlgorithm;
 
+/// What happens once the current result has been saved
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AfterSave {
+    /// Keep sorting, with the saved image as the new source
+    Continue,
+    /// Go on to the image waiting in `pending_open`, or to the camera
+    Leave,
+}
+
 /// Outcome of a USB export, shown to the user as a toast
 pub struct UsbExportResult {
     message: String,
@@ -24,20 +33,27 @@ impl PixelSorterApp {
         }
         
         // Create session directory
-        let session_dir = crate::system::paths::sorted_images_dir().join(self.current_session_folder.as_ref().unwrap());
+        let session_dir = self.images_dir.join(self.current_session_folder.as_ref().unwrap());
         std::fs::create_dir_all(&session_dir)?;
         
-        // Increment iteration counter for this save
-        self.iteration_counter += 1;
+        let iteration = self.iteration_counter + 1;
         
         // Generate iteration-based filename
         let filename = format!("edit_{:03}_{}.png", 
-            self.iteration_counter,
+            iteration,
             algorithm.name().to_lowercase()
         );
         
         let save_path = session_dir.join(filename);
-        image.save(&save_path)?;
+        // Encode first, then write in one go: unlike `image.save`, this reports
+        // every write error (e.g. a full disk)
+        let mut png = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut png, image::ImageOutputFormat::Png)?;
+        if let Err(e) = std::fs::write(&save_path, png.get_ref()) {
+            let _ = std::fs::remove_file(&save_path); // Don't leave a broken image behind
+            return Err(e.into());
+        }
+        self.iteration_counter = iteration;
         self.has_unsaved_changes = false;
         
         // Return the path for potential loading in next iteration
@@ -46,7 +62,7 @@ impl PixelSorterApp {
 
     /// Open the export dialog with all saved sessions selected
     pub fn open_usb_export_dialog(&mut self) {
-        self.usb_export_choices = library::list_sessions(&crate::system::paths::sorted_images_dir())
+        self.usb_export_choices = library::list_sessions(&self.images_dir)
             .into_iter()
             .map(|session| (session, true))
             .collect();
@@ -128,33 +144,71 @@ impl PixelSorterApp {
         UsbExportResult { message: format!("✔ Exported {} images and deleted local copies!", copied), deleted_sessions }
     }
 
+    /// Whether leaving Edit would lose work, including a change still being sorted
+    pub fn has_unsaved_edit(&self) -> bool {
+        let sorting_change = self.sort_pending || self.sort_job.as_ref().is_some_and(|job| job.marks_unsaved);
+        self.processed_image.is_some() && (self.has_unsaved_changes || sorting_change)
+    }
+
     /// "New" button: start over, asking first if the current image has unsaved edits
     pub fn request_new_photo_session(&mut self) {
-        if self.has_unsaved_changes && self.processed_image.is_some() {
+        if self.has_unsaved_edit() {
+            self.pending_open = None;
             self.show_new_session_dialog = true;
         } else {
             self.start_new_photo_session();
         }
     }
 
-    /// Save the current result (as an iteration of this session), then start over
-    pub fn save_and_start_new_photo_session(&mut self) {
+    /// Drop the current edit and go to the waiting image, or to the camera
+    pub fn leave_edit(&mut self, ctx: &egui::Context) {
+        self.show_new_session_dialog = false;
+        match self.pending_open.take() {
+            Some((image, saved)) => self.edit_image(ctx, image, saved),
+            None => self.start_new_photo_session(),
+        }
+    }
+
+    /// Stay on the current edit
+    pub fn cancel_leave_edit(&mut self) {
+        self.show_new_session_dialog = false;
+        self.pending_open = None;
+        if self.pending_save == Some(AfterSave::Leave) {
+            self.pending_save = None;
+        }
+    }
+
+    /// If a sort is running, save when it finishes instead of storing an outdated result
+    fn defer_save(&mut self, after: AfterSave) -> bool {
+        if self.sort_job.is_none() {
+            return false;
+        }
+        self.pending_save = Some(after);
+        self.show_message("⏳ Saving...");
+        true
+    }
+
+    /// Save the current result (as an iteration of this session), then leave it
+    pub fn save_and_leave_edit(&mut self, ctx: &egui::Context) {
+        if self.defer_save(AfterSave::Leave) {
+            return;
+        }
         let Some(processed) = self.processed_image.clone() else {
-            self.start_new_photo_session();
+            self.leave_edit(ctx);
             return;
         };
         let algorithm = self.current_algorithm;
         match self.auto_save_image(&processed, &algorithm) {
             Ok(path) => {
-                log::info!("Saved {} before starting new photo", path.display());
+                log::info!("Saved {} before leaving the edit", path.display());
                 self.show_message("✔ Saved");
-                self.start_new_photo_session();
+                self.leave_edit(ctx);
             }
             Err(e) => {
                 // Stay on the image so nothing is lost
-                log::error!("Failed to save before new photo: {}", e);
+                log::error!("Failed to save before leaving the edit: {}", e);
                 self.show_message(format!("❌ Save failed: {}", e));
-                self.show_new_session_dialog = false;
+                self.cancel_leave_edit();
             }
         }
     }
@@ -183,6 +237,9 @@ impl PixelSorterApp {
 
     /// Save the current result and use it as the source for the next round of sorting
     pub fn save_and_continue_iteration(&mut self, ctx: &egui::Context) {
+        if self.defer_save(AfterSave::Continue) {
+            return;
+        }
         let Some(processed) = self.processed_image.clone() else {
             return;
         };
@@ -192,6 +249,7 @@ impl PixelSorterApp {
             self.show_message(format!("❌ Save failed: {}", e));
             return;
         }
+        self.show_message(format!("✔ Saved · edit {:03}", self.iteration_counter));
 
         // The saved image (with its tint baked in) becomes the new source. Reset
         // the tint so it isn't applied again on top on the next pass.
@@ -199,9 +257,7 @@ impl PixelSorterApp {
         self.sorting_params.color_tint = 0.0;
         self.tint_enabled = false;
 
-        // Re-sort the new source for preview; a sort of the previous source
-        // still in flight is obsolete. This automatic re-sort isn't a new edit.
-        self.cancel_sort();
+        // Re-sort the new source for preview. This automatic re-sort isn't a new edit.
         self.apply_pixel_sort(ctx);
         if let Some(job) = &mut self.sort_job {
             job.marks_unsaved = false;

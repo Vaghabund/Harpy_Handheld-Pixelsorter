@@ -141,7 +141,7 @@ impl PixelSorterApp {
                 if self.show_developer_menu {
                     self.developer_sheet(&mut sheet, ctx);
                 } else if self.show_new_session_dialog {
-                    self.new_photo_sheet(&mut sheet);
+                    self.unsaved_edit_sheet(&mut sheet, ctx);
                 } else if self.show_shutdown_menu {
                     self.power_sheet(&mut sheet);
                 } else {
@@ -242,8 +242,10 @@ impl PixelSorterApp {
         }
     }
 
-    fn new_photo_sheet(&mut self, sheet: &mut Sheet) {
-        sheet.heading("Unsaved edit", "New photo", "Keep this one?");
+    /// Asks what to do with an unsaved edit before a new photo or image replaces it
+    fn unsaved_edit_sheet(&mut self, sheet: &mut Sheet, ctx: &egui::Context) {
+        let title = if self.pending_open.is_some() { "Open image" } else { "New photo" };
+        sheet.heading("Unsaved edit", title, "Keep the current one?");
         if let Some(texture) = &self.processed_texture {
             let s = sheet.s;
             let size = crate::ui::helpers::fit_image_in_rect(texture.size_vec2(), Vec2::new(300.0, 176.0) * s);
@@ -251,12 +253,12 @@ impl PixelSorterApp {
             sheet.ui.painter().image(texture.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         }
         match sheet.answers(&[("Save", Color32::WHITE, true), ("Discard", Color32::WHITE, false), ("Cancel", DIM, false)]) {
-            Some(0) => self.save_and_start_new_photo_session(),
+            Some(0) => self.save_and_leave_edit(ctx),
             Some(1) => {
-                log::info!("Discarding unsaved image for new photo");
-                self.start_new_photo_session();
+                log::info!("Discarding unsaved image");
+                self.leave_edit(ctx);
             }
-            Some(_) => self.show_new_session_dialog = false,
+            Some(_) => self.cancel_leave_edit(),
             None => {}
         }
     }
