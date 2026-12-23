@@ -18,6 +18,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- An update whose build failed or was interrupted is offered again instead of showing as up to date
 - Build on Windows
 - CI with current clippy versions
 

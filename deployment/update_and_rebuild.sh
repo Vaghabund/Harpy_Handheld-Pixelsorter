@@ -19,11 +19,15 @@ cd "$PROJECT_PATH" || {
     exit 1
 }
 
+# Present while the checkout may be newer than the binary. The app then keeps
+# offering the update, even after a failed build or a power cut.
+INCOMPLETE_MARKER="target/.update-incomplete"
+
 echo "Pulling latest code..."
 # The device never carries intentional local edits, so force the checkout to
 # match origin/main (a plain pull fails on any stray local change).
 # Untracked/ignored files such as sorted_images/ and ups_config.toml are kept.
-if ! { git fetch origin main && git reset --hard origin/main; }; then
+if ! { git fetch origin main && mkdir -p target && touch "$INCOMPLETE_MARKER" && git reset --hard origin/main; }; then
     echo "ERROR: Git update failed - restarting service with existing binary"
     sudo systemctl restart "$SERVICE_NAME"
     exit 1
@@ -36,6 +40,7 @@ if ! cargo build --release; then
     exit 1
 fi
 
+rm -f "$INCOMPLETE_MARKER"
 echo "Build complete! Restarting service..."
 sudo systemctl restart "$SERVICE_NAME"
 
