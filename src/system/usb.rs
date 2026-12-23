@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Filesystem types used by USB sticks we can export to
 /// (ntfs3 is the in-kernel NTFS driver, fuseblk is ntfs-3g)
@@ -17,9 +17,23 @@ pub fn find_usb_mounts() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Find the first writable USB drive mounted under /media/
+/// Find the first writable USB drive mounted under /media/.
+/// Writes a test file, so call it off the UI thread.
 pub fn find_writable_usb_mount() -> Option<PathBuf> {
-    find_usb_mounts().into_iter().find(|mount_point| {
+    first_writable(find_usb_mounts(), None)
+}
+
+/// Like `find_writable_usb_mount`, but keeps `known` without writing to it
+/// again while it stays mounted
+pub fn recheck_writable_usb_mount(known: Option<&Path>) -> Option<PathBuf> {
+    first_writable(find_usb_mounts(), known)
+}
+
+fn first_writable(mounts: Vec<PathBuf>, known: Option<&Path>) -> Option<PathBuf> {
+    if let Some(known) = known.filter(|known| mounts.iter().any(|mount| mount == known)) {
+        return Some(known.to_path_buf());
+    }
+    mounts.into_iter().find(|mount_point| {
         // Test if we can write to it
         let test_file = mount_point.join(".pixelsort_usb_check");
         if std::fs::write(&test_file, "test").is_ok() {
@@ -70,6 +84,19 @@ fn unescape_mount_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tests_a_drive_only_when_it_is_new() {
+        let missing = PathBuf::from("/harpy-test/not-writable");
+        let writable = std::env::temp_dir();
+        let mounts = vec![missing.clone(), writable.clone()];
+        assert_eq!(first_writable(mounts.clone(), None), Some(writable.clone()));
+        // Still mounted: accepted without a write test
+        assert_eq!(first_writable(mounts, Some(&missing)), Some(missing.clone()));
+        // Unplugged: the remaining drives are tested
+        assert_eq!(first_writable(vec![writable.clone()], Some(&missing)), Some(writable));
+        assert_eq!(first_writable(Vec::new(), Some(&missing)), None);
+    }
 
     #[test]
     fn finds_usb_mounts_under_media() {

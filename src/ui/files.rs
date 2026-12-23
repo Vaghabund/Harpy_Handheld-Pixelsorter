@@ -304,7 +304,7 @@ impl PixelSorterApp {
                 self.files.confirm_delete_session = Some(session_path);
             }
         } else if export.clicked() {
-            if self.prev_usb_present {
+            if self.usb_drive.is_some() {
                 // Preselect just this session
                 self.open_usb_export_dialog();
                 for (sess, on) in &mut self.usb_export_choices {

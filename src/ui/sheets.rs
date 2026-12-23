@@ -310,7 +310,9 @@ impl PixelSorterApp {
     fn export_sheet(&mut self, sheet: &mut Sheet) {
         let ctx = sheet.ui.ctx().clone();
         let s = sheet.s;
-        let drive = crate::system::usb::find_writable_usb_mount()
+        let drive = self
+            .usb_drive
+            .as_ref()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "USB drive".to_string());
         sheet.heading(&format!("USB drive found · {}", drive), "Export", "to USB");
