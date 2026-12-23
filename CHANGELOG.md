@@ -27,6 +27,8 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Cropping keeps the hue tint
 - The export screen no longer writes a test file to the USB drive on every frame; a drive is tested once when it appears
 - The export screen lists every session, so all of them can be selected or deselected
+- Images larger than the graphics chip supports are scaled down instead of crashing the app
+- A crash in a background task shows a message instead of closing the app
 - Build on Windows
 - CI with current clippy versions
 

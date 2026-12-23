@@ -37,7 +37,10 @@ impl PixelSorterApp {
                 log::error!("Capture failed: {}", e);
                 self.show_message(format!("❌ Capture failed: {}", e));
             }
-            Some(None) => log::error!("Capture thread ended without a result"),
+            Some(None) => {
+                log::error!("Capture thread ended without a result");
+                self.show_message("❌ Capture failed unexpectedly");
+            }
             None => {}
         }
     }
