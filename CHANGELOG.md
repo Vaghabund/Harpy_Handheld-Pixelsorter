@@ -18,6 +18,8 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- Sleep mode saves power: the camera stops and the screen is no longer redrawn constantly
+- Sleep mode, USB detection and the low-battery exit also work while an image is open and nobody touches the screen
 - Build on Windows
 - CI with current clippy versions
 
