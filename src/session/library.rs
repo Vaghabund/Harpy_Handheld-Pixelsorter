@@ -1,6 +1,7 @@
 //! File operations for the in-app gallery, USB browser and USB export
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 /// File extensions the app can open
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "bmp", "tiff"];
@@ -91,25 +92,81 @@ pub fn delete_session(path: &Path) -> std::io::Result<()> {
     std::fs::remove_dir_all(path)
 }
 
+/// A file that has been copied, as it was when copying started
+#[derive(Debug)]
+pub struct CopiedFile {
+    path: PathBuf,
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+impl CopiedFile {
+    fn describe(path: PathBuf) -> std::io::Result<Self> {
+        let metadata = std::fs::metadata(&path)?;
+        Ok(Self { path, len: metadata.len(), modified: metadata.modified().ok() })
+    }
+
+    fn is_unchanged(&self) -> bool {
+        std::fs::metadata(&self.path).is_ok_and(|now| now.len() == self.len && now.modified().ok() == self.modified)
+    }
+}
+
 /// Copy the given session folders into `dest` (one sub-folder per session).
-/// Returns the number of files copied.
-pub fn copy_sessions(sessions: &[PathBuf], dest: &Path) -> std::io::Result<usize> {
-    let mut copied = 0;
+/// Only returns Ok once everything is physically on the drive, not just in
+/// memory, so the originals can be deleted and the drive unplugged.
+pub fn copy_sessions(sessions: &[PathBuf], dest: &Path) -> std::io::Result<Vec<CopiedFile>> {
+    let mut copied = Vec::new();
     for session in sessions {
         let Some(name) = session.file_name() else {
             continue;
         };
         let target = dest.join(name);
         std::fs::create_dir_all(&target)?;
-        for entry in std::fs::read_dir(session)?.flatten() {
+        for entry in std::fs::read_dir(session)? {
+            let entry = entry?;
             let path = entry.path();
             if path.is_file() {
-                std::fs::copy(&path, target.join(entry.file_name()))?;
-                copied += 1;
+                let file = CopiedFile::describe(path)?;
+                copy_file_synced(&file.path, &target.join(entry.file_name()))?;
+                copied.push(file);
             }
         }
+        sync_dir(&target)?;
+    }
+    sync_dir(dest)?;
+    if let Some(parent) = dest.parent() {
+        sync_dir(parent)?;
     }
     Ok(copied)
+}
+
+fn copy_file_synced(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut target = std::fs::File::create(to)?;
+    std::io::copy(&mut source, &mut target)?;
+    target.sync_all()
+}
+
+/// Write a folder's entries (new file names) to the drive
+#[cfg(target_os = "linux")]
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn sync_dir(_dir: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Delete the originals of copied files, and their folders if now empty.
+/// Files added or changed since they were copied are kept.
+pub fn delete_copied(files: &[CopiedFile]) -> std::io::Result<()> {
+    for file in files {
+        if file.is_unchanged() {
+            delete_image(&file.path)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -188,9 +245,30 @@ mod tests {
         touch(&root.join("src/session_2/edit_001_b.png"));
 
         let copied = copy_sessions(&[root.join("src/session_1")], &root.join("usb")).unwrap();
-        assert_eq!(copied, 2);
+        assert_eq!(copied.len(), 2);
         assert!(root.join("usb/session_1/edit_002_a.png").is_file());
         assert!(!root.join("usb/session_2").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn deletes_only_files_that_were_copied() {
+        let root = temp_dir("delete_copied");
+        let (done, active) = (root.join("src/session_1"), root.join("src/session_2"));
+        touch(&done.join("edit_001_a.png"));
+        touch(&active.join("edit_001_a.png"));
+        touch(&active.join("edit_002_a.png"));
+        let copied = copy_sessions(&[done.clone(), active.clone()], &root.join("usb")).unwrap();
+
+        // Saved while the export was running
+        std::fs::write(active.join("edit_002_a.png"), b"finished later").unwrap();
+        touch(&active.join("edit_003_a.png"));
+        delete_copied(&copied).unwrap();
+
+        assert!(!done.exists());
+        assert!(!active.join("edit_001_a.png").exists());
+        assert!(active.join("edit_002_a.png").is_file());
+        assert!(active.join("edit_003_a.png").is_file());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
