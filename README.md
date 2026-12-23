@@ -213,7 +213,7 @@ Copy the resulting `pixelsort-pi` to `target/release/` in the checkout on the Pi
 
 ### Updating a device
 
-The app checks `origin/main` 30 seconds after launch. **Pull & restart** in the developer menu runs `update_and_rebuild.sh`, which resets the checkout to `origin/main`, rebuilds it and restarts the service. Local changes to tracked files on the device are lost; `sorted_images/` and `ups_config.toml` are kept.
+The app checks `origin/main` 30 seconds after launch. **Pull & restart** in the developer menu runs `update_and_rebuild.sh`, which resets the checkout to `origin/main`, rebuilds it and restarts the service. Local changes to tracked files on the device are lost; `sorted_images/` and `ups_config.toml` are kept. If the build fails, the previous version starts again and the update is offered again.
 
 ## Troubleshooting
 

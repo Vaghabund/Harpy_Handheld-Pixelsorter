@@ -457,7 +457,6 @@ impl PixelSorterApp {
                     if pill(ui, "Save", self.has_unsaved_changes, self.has_unsaved_changes, s) {
                         self.controls.panel = None;
                         self.save_and_continue_iteration(ctx);
-                        self.show_message(format!("✔ Saved · edit {:03}", self.iteration_counter));
                     }
                     if pill(ui, "Crop", false, false, s) {
                         self.controls.panel = None;
@@ -473,9 +472,9 @@ impl PixelSorterApp {
                         self.controls.panel = None;
                         self.open_gallery();
                     }
-                    if pill(ui, "Export to USB", false, self.prev_usb_present, s) {
+                    if pill(ui, "Export to USB", false, self.usb_drive.is_some(), s) {
                         self.controls.panel = None;
-                        if self.prev_usb_present {
+                        if self.usb_drive.is_some() {
                             self.open_usb_export_dialog();
                         } else {
                             self.show_message("❌ No USB drive found");

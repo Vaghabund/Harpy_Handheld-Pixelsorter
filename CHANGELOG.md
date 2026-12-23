@@ -18,6 +18,21 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- Opening the gallery no longer drops an unsaved edit: closing it returns to the edit, and opening another image asks first
+- A failed save is no longer reported as saved
+- Saving while a sort is running stores the new result instead of the previous one
+- "Delete after copying" waits until the images are written to the USB drive, and keeps edits saved during the export
+- Comments after a value in `ups_config.toml`, as shown in the README, no longer reset that value to its default
+- An update whose build failed or was interrupted is offered again instead of showing as up to date
+- Cropping keeps the hue tint
+- The export screen no longer writes a test file to the USB drive on every frame; a drive is tested once when it appears
+- The export screen lists every session, so all of them can be selected or deselected
+- Images larger than the graphics chip supports are scaled down instead of crashing the app
+- A crash in a background task shows a message instead of closing the app
+- The camera preview restarts by itself if the camera process stops
+- Sleep mode saves power: the camera stops and the screen is no longer redrawn constantly
+- Sleep mode, USB detection and the low-battery exit also work while an image is open and nobody touches the screen
+- Long lists in the gallery and USB browser scroll when dragged by a row or image
 - Build on Windows
 - CI with current clippy versions
 

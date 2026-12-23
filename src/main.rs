@@ -67,6 +67,7 @@ fn main() -> Result<()> {
         Box::new(|cc| {
             // Setup egui style for touch interface
             setup_touch_style(&cc.egui_ctx);
+            crate::ui::background::start_heartbeat(&cc.egui_ctx, std::time::Duration::from_secs(2));
             
             Box::new(PixelSorterApp::new(
                 pixel_sorter,
@@ -158,37 +159,7 @@ fn load_ups_config() -> UpsConfig {
     
     // Try to load from file
     if let Ok(contents) = fs::read_to_string(&config_path) {
-        // Simple TOML parsing for our needs
-        let mut config = UpsConfig::default();
-        
-        for line in contents.lines() {
-            let line = line.trim();
-            if line.starts_with('#') || line.is_empty() || line.starts_with('[') {
-                continue;
-            }
-            
-            if let Some((key, value)) = line.split_once('=') {
-                let key = key.trim();
-                let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
-                
-                match key {
-                    "enabled" => config.enabled = value == "true",
-                    "i2c_bus" => config.i2c_bus = value.parse().unwrap_or(1),
-                    "i2c_address" => {
-                        // Handle hex format: 0x42
-                        if value.starts_with("0x") || value.starts_with("0X") {
-                            config.i2c_address = u8::from_str_radix(&value[2..], 16).unwrap_or(0x42);
-                        } else {
-                            config.i2c_address = value.parse().unwrap_or(0x42);
-                        }
-                    }
-                    "voltage_threshold" => config.voltage_threshold = value.parse().unwrap_or(6.4),
-                    "check_interval_secs" => config.check_interval_secs = value.parse().unwrap_or(10),
-                    _ => {}
-                }
-            }
-        }
-        
+        let config = UpsConfig::parse(&contents);
         info!("UPS configuration loaded from {}", config_path.display());
         config
     } else {

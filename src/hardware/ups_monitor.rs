@@ -48,7 +48,7 @@ pub fn is_shutdown_requested() -> bool {
 }
 
 /// UPS Monitor configuration
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UpsConfig {
     pub enabled: bool,
     pub i2c_bus: u8,
@@ -64,8 +64,62 @@ impl Default for UpsConfig {
             i2c_bus: 1,      // Usually /dev/i2c-1 on Pi
             i2c_address: 0x42, // Common address for INA219-based UPS HATs
             voltage_threshold: 6.4, // Pack voltage: 2S Li-ion at 3.2V per cell
-            check_interval_secs: 5,
+            check_interval_secs: 10,
         }
+    }
+}
+
+impl UpsConfig {
+    /// Parse the `key = value` lines of ups_config.toml. Missing or invalid
+    /// values keep their default; invalid ones are logged.
+    pub fn parse(contents: &str) -> Self {
+        let mut config = Self::default();
+        for line in contents.lines() {
+            // No setting contains a '#', so everything after one is a comment
+            let line = line.split('#').next().unwrap_or_default();
+            let Some((key, value)) = line.split_once('=') else {
+                continue; // Blank line, comment or [section]
+            };
+            let key = key.trim();
+            let value = value.trim().trim_matches(['"', '\'']);
+
+            let valid = match key {
+                "enabled" => set(&mut config.enabled, value.parse().ok()),
+                "i2c_bus" => set(&mut config.i2c_bus, value.parse().ok()),
+                "i2c_address" => set(&mut config.i2c_address, parse_address(value)),
+                "voltage_threshold" => {
+                    set(&mut config.voltage_threshold, value.parse().ok().filter(|v: &f32| v.is_finite()))
+                }
+                "check_interval_secs" => {
+                    set(&mut config.check_interval_secs, value.parse().ok().filter(|&secs| secs > 0))
+                }
+                _ => {
+                    log::warn!("Unknown UPS setting: {}", key);
+                    true
+                }
+            };
+            if !valid {
+                log::warn!("Invalid UPS setting {} = {:?}, using the default", key, value);
+            }
+        }
+        config
+    }
+}
+
+/// Store a parsed value; returns false if there is none
+fn set<T>(target: &mut T, value: Option<T>) -> bool {
+    let valid = value.is_some();
+    if let Some(value) = value {
+        *target = value;
+    }
+    valid
+}
+
+/// I2C address as hex (0x42) or decimal
+fn parse_address(value: &str) -> Option<u8> {
+    match value.strip_prefix("0x").or_else(|| value.strip_prefix("0X")) {
+        Some(hex) => u8::from_str_radix(hex, 16).ok(),
+        None => value.parse().ok(),
     }
 }
 
@@ -271,3 +325,30 @@ fn initiate_system_shutdown() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_values_followed_by_comments() {
+        // The format shown in the README
+        let config = UpsConfig::parse(
+            "[ups]\nenabled = true\ni2c_bus = 3\ni2c_address = 0x40         # your HAT's address\n\
+             voltage_threshold = 7.0    # volts, whole pack\ncheck_interval_secs = 20 # seconds\n",
+        );
+        let expected = UpsConfig { enabled: true, i2c_bus: 3, i2c_address: 0x40, voltage_threshold: 7.0, check_interval_secs: 20 };
+        assert_eq!(config, expected);
+    }
+
+    #[test]
+    fn template_matches_the_defaults() {
+        assert_eq!(UpsConfig::parse(include_str!("../../ups_config.toml.template")), UpsConfig::default());
+    }
+
+    #[test]
+    fn invalid_values_keep_their_default() {
+        let config = UpsConfig::parse("i2c_address = 0xZZ\nvoltage_threshold = NaN\ncheck_interval_secs = 0\ni2c_bus = \"2\"");
+        assert_eq!(config, UpsConfig { i2c_bus: 2, ..UpsConfig::default() });
+        assert_eq!(UpsConfig::parse("i2c_address = 65").i2c_address, 0x41);
+    }
+}

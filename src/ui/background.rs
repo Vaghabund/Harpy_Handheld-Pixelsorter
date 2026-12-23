@@ -44,6 +44,22 @@ pub fn take_finished<T>(slot: &mut Option<BackgroundTask<T>>) -> Option<Option<T
     Some(outcome)
 }
 
+/// Wake the UI regularly for the rest of the app's life, so timed checks (USB,
+/// sleep, battery) also run while nothing on screen changes.
+///
+/// Not `request_repaint_after` in every frame: egui 0.24 follows each request
+/// with an immediate extra frame, which would redraw constantly.
+pub fn start_heartbeat(ctx: &egui::Context, interval: std::time::Duration) {
+    let ctx = ctx.clone();
+    let spawned = std::thread::Builder::new().name("heartbeat".to_string()).spawn(move || loop {
+        std::thread::sleep(interval);
+        ctx.request_repaint();
+    });
+    if let Err(e) = spawned {
+        log::error!("Failed to start heartbeat: {}", e);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +73,27 @@ mod tests {
             }
             assert!(Instant::now() < deadline, "background task timed out");
             std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn heartbeat_keeps_requesting_repaints() {
+        let ctx = egui::Context::default();
+        let (sender, receiver) = mpsc::channel();
+        let sender = std::sync::Mutex::new(sender);
+        ctx.set_request_repaint_callback(move |_| {
+            let _ = sender.lock().unwrap().send(());
+        });
+        let _ = ctx.run(Default::default(), |_| {});
+        let _ = ctx.run(Default::default(), |_| {}); // Settle egui's initial repaints
+        while receiver.try_recv().is_ok() {}
+
+        start_heartbeat(&ctx, Duration::from_millis(5));
+        for _ in 0..3 {
+            receiver.recv_timeout(Duration::from_secs(5)).expect("no repaint requested");
+            let _ = ctx.run(Default::default(), |_| {});
+            let _ = ctx.run(Default::default(), |_| {});
+            while receiver.try_recv().is_ok() {}
         }
     }
 

@@ -74,7 +74,7 @@ struct OpenTask {
 impl PixelSorterApp {
     /// Show the saved sessions
     pub fn open_gallery(&mut self) {
-        self.files.sessions = library::list_sessions(&crate::system::paths::sorted_images_dir());
+        self.files.sessions = library::list_sessions(&self.images_dir);
         self.files.confirm_delete_session = None;
         self.files.viewer = None;
         self.enter_file_screen(Phase::Gallery);
@@ -93,23 +93,19 @@ impl PixelSorterApp {
     }
 
     fn enter_file_screen(&mut self, phase: Phase) {
-        // The live preview isn't visible here; stop decoding camera frames
-        if let Some(camera) = &self.camera_controller {
-            if let Ok(mut camera) = camera.try_lock() {
-                camera.stop_streaming();
-            }
-        }
+        self.stop_camera_preview();
         self.current_phase = phase;
     }
 
-    /// Back to the camera; frees thumbnails (the preview restarts streaming itself)
+    /// Back to the current edit, or to the camera if there is none; frees
+    /// thumbnails (the preview restarts streaming itself)
     pub fn close_file_screens(&mut self) {
         self.files.thumbnails.clear();
         self.files.viewer = None;
         self.files.open_task = None;
         self.files.sessions.clear();
         self.files.browse_entries.clear();
-        self.current_phase = Phase::Input;
+        self.current_phase = if self.original_image.is_some() { Phase::Edit } else { Phase::Input };
     }
 
     fn browse_to(&mut self, dir: PathBuf) -> bool {
@@ -130,16 +126,28 @@ impl PixelSorterApp {
     /// Decode an image in the background for viewing or editing
     fn open_image(&mut self, ctx: &egui::Context, path: &Path, purpose: OpenPurpose) {
         let task_path = path.to_path_buf();
+        let max_side = ctx.input(|i| i.max_texture_side) as u32;
         let task = BackgroundTask::spawn(ctx, "open-image", move || {
-            image::open(&task_path).map(|img| img.to_rgb8()).map_err(|e| e.to_string())
+            image::open(&task_path).map(|img| fit_to_texture(img, max_side)).map_err(|e| e.to_string())
         });
         self.files.open_task = Some(OpenTask { purpose, path: path.to_path_buf(), task });
     }
 
-    /// Turn a decoded image into the edit source
-    fn edit_image(&mut self, ctx: &egui::Context, image: image::RgbImage, saved: bool) {
+    /// Edit a decoded image, asking first if the current edit is unsaved
+    pub(super) fn request_edit_image(&mut self, ctx: &egui::Context, image: image::RgbImage, saved: bool) {
+        if self.has_unsaved_edit() {
+            self.pending_open = Some((image, saved));
+            self.show_new_session_dialog = true;
+        } else {
+            self.edit_image(ctx, image, saved);
+        }
+    }
+
+    /// Turn a decoded image into the edit source, replacing the current edit
+    pub fn edit_image(&mut self, ctx: &egui::Context, image: image::RgbImage, saved: bool) {
         self.close_file_screens();
         self.cancel_sort();
+        self.capture_task = None; // A late photo must not replace this image
         // Further iterations go to a new session
         self.current_session_folder = None;
         self.iteration_counter = 0;
@@ -173,13 +181,16 @@ impl PixelSorterApp {
                         viewer.image = Some(image);
                     }
                 }
-                OpenPurpose::Edit { saved } => self.edit_image(ctx, image, saved),
+                OpenPurpose::Edit { saved } => self.request_edit_image(ctx, image, saved),
             },
             Some(Err(e)) => {
                 log::error!("Failed to open {}: {}", path.display(), e);
                 self.show_message(format!("❌ Could not open image: {}", e));
             }
-            None => log::error!("Image loading thread ended without a result"),
+            None => {
+                log::error!("Image loading thread ended without a result");
+                self.show_message("❌ Could not open image");
+            }
         }
     }
 
@@ -292,12 +303,13 @@ impl PixelSorterApp {
                 self.files.confirm_delete_session = Some(session_path);
             }
         } else if export.clicked() {
-            if self.prev_usb_present {
-                // Preselect just this session
+            if self.usb_drive.is_some() {
+                // Preselect just this session and list it first
                 self.open_usb_export_dialog();
                 for (sess, on) in &mut self.usb_export_choices {
                     *on = sess.path == session_path;
                 }
+                self.usb_export_choices.sort_by_key(|(_, on)| !*on);
             } else {
                 self.show_message("❌ No USB drive found");
             }
@@ -383,8 +395,9 @@ impl PixelSorterApp {
         if back.clicked() {
             self.files.viewer = None;
         } else if edit.clicked() {
-            if let Some(image) = self.files.viewer.as_mut().and_then(|v| v.image.take()) {
-                self.edit_image(ctx, image, true);
+            // Cloned, so the viewer still works if the user cancels
+            if let Some(image) = self.files.viewer.as_ref().and_then(|v| v.image.clone()) {
+                self.request_edit_image(ctx, image, true);
             }
         } else if delete.clicked() {
             if !confirm_delete {
@@ -496,6 +509,16 @@ impl PixelSorterApp {
     }
 }
 
+/// Scale an image down if a side is longer than the largest texture the GPU
+/// supports; uploading a larger one would crash the app
+fn fit_to_texture(image: image::DynamicImage, max_side: u32) -> image::RgbImage {
+    if image.width().max(image.height()) <= max_side {
+        return image.to_rgb8();
+    }
+    log::info!("Scaling {}x{} image down to {} px", image.width(), image.height(), max_side);
+    image.thumbnail(max_side, max_side).to_rgb8()
+}
+
 /// "session_20261021_084818" -> "21.10 08:48"
 pub(super) fn session_title(name: &str) -> String {
     let digits: String = name.chars().filter(char::is_ascii_digit).collect();
@@ -551,7 +574,9 @@ fn big_row(ui: &mut egui::Ui, s: f32, text: &str, count: usize, strong: bool, do
     let small = theme::galley(&ctx, &count_text, theme::medium(13.0 * s), theme::GREY, 0.0);
     let reserve = small.size().x + 40.0 * s;
     let g = theme::galley_clipped(&ctx, text, theme::semibold(size * s), color, -0.04, width - reserve);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, g.size().y * 1.02), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, g.size().y * 1.02), egui::Sense::click_and_drag());
+    // Rows and tiles cover the scroll area, so pass finger drags on to it
+    ui.scroll_with_delta(Vec2::new(0.0, response.drag_delta().y));
     let color = if response.is_pointer_button_down_on() { theme::GREY } else { color };
     let p = ui.painter();
     p.galley_with_color(rect.min, g.clone(), color);
@@ -575,7 +600,9 @@ fn image_tile(
     s: f32,
 ) -> egui::Response {
     let label_h = if label.is_some() { 22.0 * s } else { 0.0 };
-    let (rect, response) = ui.allocate_exact_size(size + Vec2::new(0.0, label_h), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(size + Vec2::new(0.0, label_h), egui::Sense::click_and_drag());
+    // Rows and tiles cover the scroll area, so pass finger drags on to it
+    ui.scroll_with_delta(Vec2::new(0.0, response.drag_delta().y));
     if !ui.is_rect_visible(rect) {
         return response;
     }
@@ -640,8 +667,85 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_oversized_images_are_scaled() {
+        let image = |w, h| image::DynamicImage::new_rgb8(w, h);
+        assert_eq!(fit_to_texture(image(100, 60), 100).dimensions(), (100, 60));
+        assert_eq!(fit_to_texture(image(200, 100), 100).dimensions(), (100, 50));
+        assert_eq!(fit_to_texture(image(3, 900), 100).dimensions(), (1, 100));
+    }
+
+    #[test]
     fn formats_session_titles() {
         assert_eq!(session_title("session_20261021_084818"), "21.10 08:48");
         assert_eq!(session_title("imported"), "imported");
+    }
+
+    use crate::processing::PixelSorter;
+    use egui::{Event, PointerButton, RawInput};
+
+    /// The gallery on a 1024x600 screen, driven by a finger
+    struct Touch {
+        app: PixelSorterApp,
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Touch {
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.05;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 600.0)));
+            let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
+            let app = &mut self.app;
+            let _ = self.ctx.run(input, |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| app.render_file_screen(ui, ui.max_rect(), ctx));
+            });
+        }
+
+        fn press(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
+        }
+
+        fn tap(&mut self, pos: Pos2) {
+            self.press(pos, true);
+            self.press(pos, false);
+        }
+
+        fn drag_up(&mut self, from: Pos2, distance: f32) {
+            self.press(from, true);
+            for i in 1..=10 {
+                self.frame(vec![Event::PointerMoved(from - Vec2::new(0.0, distance * i as f32 / 10.0))]);
+            }
+            self.press(from - Vec2::new(0.0, distance), false);
+        }
+    }
+
+    #[test]
+    fn gallery_lists_scroll_when_dragged_by_their_items() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut app = PixelSorterApp::new(std::sync::Arc::new(PixelSorter::new()), None);
+        app.current_phase = Phase::Gallery;
+        app.files.sessions = (0..20)
+            .map(|i| SessionFolder {
+                name: format!("session_{i}"),
+                path: format!("s{i}").into(),
+                images: (0..20).map(|n| format!("s{i}/{n}.png").into()).collect(),
+            })
+            .collect();
+        let mut touch = Touch { app, ctx, time: 0.0 };
+        touch.frame(vec![]);
+        touch.frame(vec![]);
+
+        let (row, tile) = (Pos2::new(200.0, 140.0), Pos2::new(600.0, 160.0));
+        touch.drag_up(row + Vec2::new(0.0, 250.0), 200.0);
+        assert_eq!(touch.app.files.selected_session, 0, "a drag must not select");
+        touch.tap(row);
+        assert!(touch.app.files.selected_session > 1, "session list did not scroll");
+
+        touch.drag_up(tile + Vec2::new(0.0, 300.0), 290.0);
+        assert!(touch.app.files.viewer.is_none(), "a drag must not open an image");
+        touch.tap(tile);
+        assert!(touch.app.files.viewer.as_ref().is_some_and(|v| v.index > 1), "image grid did not scroll");
     }
 }

@@ -3,6 +3,15 @@ use crate::ui::background::{take_finished, BackgroundTask};
 use eframe::egui;
 
 impl PixelSorterApp {
+    /// Stop decoding camera frames while the preview isn't visible
+    pub fn stop_camera_preview(&self) {
+        if let Some(camera) = &self.camera_controller {
+            if let Ok(mut camera) = camera.try_lock() {
+                camera.stop_streaming();
+            }
+        }
+    }
+
     /// Take a high-quality snapshot in the background (it takes over a second);
     /// the live preview freezes on its last frame meanwhile
     pub fn capture_and_sort(&mut self, ctx: &egui::Context) {
@@ -37,7 +46,10 @@ impl PixelSorterApp {
                 log::error!("Capture failed: {}", e);
                 self.show_message(format!("❌ Capture failed: {}", e));
             }
-            Some(None) => log::error!("Capture thread ended without a result"),
+            Some(None) => {
+                log::error!("Capture thread ended without a result");
+                self.show_message("❌ Capture failed unexpectedly");
+            }
             None => {}
         }
     }
