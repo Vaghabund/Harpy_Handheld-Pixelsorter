@@ -43,3 +43,7 @@ path = "src/main.rs"
 [features]
 default = ["camera"]
 camera = []  # Camera support via libcamera system calls
+
+# eframe 0.24 uses these winapi modules without enabling them
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3.9", features = ["winuser", "windef"] }
