@@ -139,6 +139,7 @@ impl UpdateManager {
         
         #[cfg(not(target_os = "linux"))]
         {
+            let _ = service_name;
             log::warn!("Service restart only available on Linux");
             Ok(())
         }
