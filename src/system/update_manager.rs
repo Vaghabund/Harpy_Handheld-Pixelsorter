@@ -1,5 +1,9 @@
 use anyhow::Result;
 
+/// Left by update_and_rebuild.sh while the checkout may be newer than the binary
+#[cfg(target_os = "linux")]
+const INCOMPLETE_MARKER: &str = "target/.update-incomplete";
+
 /// Manages application updates via git
 pub struct UpdateManager {
     /// Whether an update is available
@@ -56,6 +60,9 @@ impl UpdateManager {
                 
                 if local != remote {
                     log::info!("Update available: {} -> {}", &local[..7.min(local.len())], &remote[..7.min(remote.len())]);
+                    Ok(true)
+                } else if std::path::Path::new(project_path).join(INCOMPLETE_MARKER).exists() {
+                    log::warn!("The last update was not built completely, offering it again");
                     Ok(true)
                 } else {
                     log::info!("App is up to date: {}", &local[..7.min(local.len())]);
