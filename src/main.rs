@@ -175,11 +175,11 @@ fn load_ups_config() -> UpsConfig {
                     "enabled" => config.enabled = value == "true",
                     "i2c_bus" => config.i2c_bus = value.parse().unwrap_or(1),
                     "i2c_address" => {
-                        // Handle hex format: 0x36
+                        // Handle hex format: 0x42
                         if value.starts_with("0x") || value.starts_with("0X") {
-                            config.i2c_address = u8::from_str_radix(&value[2..], 16).unwrap_or(0x36);
+                            config.i2c_address = u8::from_str_radix(&value[2..], 16).unwrap_or(0x42);
                         } else {
-                            config.i2c_address = value.parse().unwrap_or(0x36);
+                            config.i2c_address = value.parse().unwrap_or(0x42);
                         }
                     }
                     "voltage_threshold" => config.voltage_threshold = value.parse().unwrap_or(6.4),

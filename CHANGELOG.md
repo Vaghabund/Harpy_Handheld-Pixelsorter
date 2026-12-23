@@ -12,7 +12,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 
 #### Changed
 - README rewritten as technical documentation
-- The battery config template uses the INA219 address `0x42` and no longer lists a setting the app ignores
+- The default battery address is `0x42` (INA219), and the config template no longer lists a setting the app ignores
 
 #### Removed
 - Outdated battery guides in `docs/`
