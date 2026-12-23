@@ -77,8 +77,6 @@ deployment/
   README.md             Complete deployment guide
 
 docs/
-  BATTERY_DISPLAY.md    Battery monitoring feature documentation
-  UPS_SETUP.md          UPS hardware setup guide
 
 assets/
   Harpy_ICON.png        Harpy logo (splash screen + sleep mode)
