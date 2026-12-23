@@ -36,7 +36,8 @@ impl ThumbnailCache {
             self.thumbnails.insert(path.to_path_buf(), Thumbnail::Loading);
             let (sender, ctx, path) = (self.sender.clone(), ctx.clone(), path.to_path_buf());
             rayon::spawn(move || {
-                let thumbnail = load_thumbnail(&path);
+                // A panic here would abort the app (rayon has no panic handler)
+                let thumbnail = std::panic::catch_unwind(|| load_thumbnail(&path)).unwrap_or_default();
                 let _ = sender.send((path, thumbnail));
                 ctx.request_repaint();
             });

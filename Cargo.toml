@@ -31,7 +31,7 @@ env_logger = "0.10"
 opt-level = 3
 lto = true
 codegen-units = 1
-panic = "abort"
+# No panic = "abort": a panic in a background task must not close the app
 
 [profile.dev]
 opt-level = 1  # Some optimization for faster development builds

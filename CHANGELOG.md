@@ -18,6 +18,8 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- Images larger than the graphics chip supports are scaled down instead of crashing the app
+- A crash in a background task shows a message instead of closing the app
 - Build on Windows
 - CI with current clippy versions
 

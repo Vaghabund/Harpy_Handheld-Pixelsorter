@@ -130,8 +130,9 @@ impl PixelSorterApp {
     /// Decode an image in the background for viewing or editing
     fn open_image(&mut self, ctx: &egui::Context, path: &Path, purpose: OpenPurpose) {
         let task_path = path.to_path_buf();
+        let max_side = ctx.input(|i| i.max_texture_side) as u32;
         let task = BackgroundTask::spawn(ctx, "open-image", move || {
-            image::open(&task_path).map(|img| img.to_rgb8()).map_err(|e| e.to_string())
+            image::open(&task_path).map(|img| fit_to_texture(img, max_side)).map_err(|e| e.to_string())
         });
         self.files.open_task = Some(OpenTask { purpose, path: path.to_path_buf(), task });
     }
@@ -179,7 +180,10 @@ impl PixelSorterApp {
                 log::error!("Failed to open {}: {}", path.display(), e);
                 self.show_message(format!("❌ Could not open image: {}", e));
             }
-            None => log::error!("Image loading thread ended without a result"),
+            None => {
+                log::error!("Image loading thread ended without a result");
+                self.show_message("❌ Could not open image");
+            }
         }
     }
 
@@ -496,6 +500,16 @@ impl PixelSorterApp {
     }
 }
 
+/// Scale an image down if a side is longer than the largest texture the GPU
+/// supports; uploading a larger one would crash the app
+fn fit_to_texture(image: image::DynamicImage, max_side: u32) -> image::RgbImage {
+    if image.width().max(image.height()) <= max_side {
+        return image.to_rgb8();
+    }
+    log::info!("Scaling {}x{} image down to {} px", image.width(), image.height(), max_side);
+    image.thumbnail(max_side, max_side).to_rgb8()
+}
+
 /// "session_20261021_084818" -> "21.10 08:48"
 pub(super) fn session_title(name: &str) -> String {
     let digits: String = name.chars().filter(char::is_ascii_digit).collect();
@@ -638,6 +652,14 @@ fn position_dots(painter: &egui::Painter, ctx: &egui::Context, right_center: Pos
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_oversized_images_are_scaled() {
+        let image = |w, h| image::DynamicImage::new_rgb8(w, h);
+        assert_eq!(fit_to_texture(image(100, 60), 100).dimensions(), (100, 60));
+        assert_eq!(fit_to_texture(image(200, 100), 100).dimensions(), (100, 50));
+        assert_eq!(fit_to_texture(image(3, 900), 100).dimensions(), (1, 100));
+    }
 
     #[test]
     fn formats_session_titles() {
