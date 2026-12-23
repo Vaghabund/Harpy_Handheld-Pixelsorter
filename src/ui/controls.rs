@@ -473,9 +473,9 @@ impl PixelSorterApp {
                         self.controls.panel = None;
                         self.open_gallery();
                     }
-                    if pill(ui, "Export to USB", false, self.prev_usb_present, s) {
+                    if pill(ui, "Export to USB", false, self.usb_drive.is_some(), s) {
                         self.controls.panel = None;
-                        if self.prev_usb_present {
+                        if self.usb_drive.is_some() {
                             self.open_usb_export_dialog();
                         } else {
                             self.show_message("❌ No USB drive found");

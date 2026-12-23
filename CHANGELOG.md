@@ -18,6 +18,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- The export screen no longer writes a test file to the USB drive on every frame; a drive is tested once when it appears
 - Build on Windows
 - CI with current clippy versions
 

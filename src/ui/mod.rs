@@ -99,10 +99,10 @@ pub struct PixelSorterApp {
     
     // Shutdown menu
     pub show_shutdown_menu: bool,
-    // Track previous USB presence to detect new mounts
-    pub prev_usb_present: bool,
+    /// Writable USB drive found by the last check
+    pub usb_drive: Option<std::path::PathBuf>,
     pub last_usb_check: Option<Instant>,
-    pub usb_check_task: Option<BackgroundTask<bool>>,
+    pub usb_check_task: Option<BackgroundTask<Option<std::path::PathBuf>>>,
 
     // USB export dialog
     pub show_usb_export_dialog: bool,
@@ -178,7 +178,7 @@ impl PixelSorterApp {
             update_check_task: None,
             update_check_manual: false,
             show_shutdown_menu: false,
-            prev_usb_present: false,
+            usb_drive: None,
             last_usb_check: None,
             usb_check_task: None,
             show_usb_export_dialog: false,
@@ -390,15 +390,15 @@ impl PixelSorterApp {
     }
 
     /// Detect newly mounted USB drives (probed every 2 s on a background thread,
-    /// since the probe writes a test file to the drive)
+    /// since a new drive is tested by writing a file to it)
     fn poll_usb_presence(&mut self, ctx: &egui::Context) {
         if let Some(outcome) = take_finished(&mut self.usb_check_task) {
-            let usb_now = outcome.unwrap_or(false);
-            if usb_now && !self.prev_usb_present && !self.show_usb_export_dialog {
+            let drive = outcome.flatten();
+            if drive.is_some() && self.usb_drive.is_none() && !self.show_usb_export_dialog {
                 log::info!("USB mounted - opening export dialog");
                 self.open_usb_export_dialog();
             }
-            self.prev_usb_present = usb_now;
+            self.usb_drive = drive;
         }
 
         let now = Instant::now();
@@ -408,8 +408,9 @@ impl PixelSorterApp {
         };
         if should_check_usb && self.usb_check_task.is_none() {
             self.last_usb_check = Some(now);
-            self.usb_check_task = Some(BackgroundTask::spawn(ctx, "usb-check", || {
-                crate::system::usb::find_writable_usb_mount().is_some()
+            let known = self.usb_drive.clone();
+            self.usb_check_task = Some(BackgroundTask::spawn(ctx, "usb-check", move || {
+                crate::system::usb::recheck_writable_usb_mount(known.as_deref())
             }));
         }
     }
