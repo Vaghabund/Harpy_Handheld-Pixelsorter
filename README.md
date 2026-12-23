@@ -183,7 +183,7 @@ The voltage comes from `/sys/class/power_supply` if the HAT provides it there, o
 
 Current limits:
 
-- The I2C code only understands the INA219 format. Fuel gauges such as the MAX17048 (`0x36`, the template's default) use a different format and give wrong readings.
+- The I2C code only understands the INA219 format. Fuel gauges such as the MAX17048 (`0x36`) use a different format and give wrong readings.
 - The percentage assumes a 2S pack that is full at 8.4 V.
 - Unsaved edits are not saved before a low-battery shutdown.
 

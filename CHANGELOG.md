@@ -1,45 +1,73 @@
 # Changelog
 
-All notable changes to the Raspberry Pi Pixel Sorter project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Notable changes to Harpy. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-- Sleep mode: Activates after 5 minutes of inactivity, shows dim Harpy logo
-- Auto-update on launch: Checks GitHub for updates before starting
-- Kiosk mode: Fullscreen borderless window with hidden cursor
-- Touch exit mechanism: Tap top-left corner 5 times within 3 seconds
-- Circular touch UI: Large, touch-friendly circular buttons (100-120px radius)
-- Semi-transparent UI elements: All buttons and sliders have alpha transparency
-- Larger slider handles: Increased from 0.6x to 0.8x for better touch targets
-- Deployment folder: Organized deployment scripts and documentation
-- Comprehensive deployment guide with troubleshooting
-- MIT License file
+### December 2026
 
-### Changed
-- Button sizes increased: Edit phase buttons now 100px, input phase 120px/60px
-- Slider spacing: Tripled horizontal spacing between sliders
-- Force 1920x1080 resolution with zoom 1.0 (disable DPI scaling)
-- Cursor hidden in all UI contexts
-- Reorganized project structure for release readiness
+#### Added
+- STL files for the enclosure and display stand, with nut pockets, print pause heights and screws documented
+- Renders of the device in the README
 
-### Fixed
-- Cursor visibility in buttons and interactive elements
-- Resolution scaling issues on 7" touchscreen
-- Git branch tracking on Raspberry Pi
+#### Changed
+- README rewritten as technical documentation
+- The battery config template uses the INA219 address `0x42` and no longer lists a setting the app ignores
 
-## [0.1.0] - 2025-01-XX
+#### Removed
+- Outdated battery guides in `docs/`
 
-### Initial Release
-- Horizontal, Vertical, Diagonal pixel sorting algorithms
-- Live camera preview with rpicam integration
-- Three-phase UI: Input → Edit → Crop
-- Threshold and Hue sliders for control
-- Save & Iterate workflow with session management
-- USB export functionality
-- Touch-optimized egui interface
-- Cross-platform support (Windows/macOS/Linux/Pi)
-- Rust implementation with eframe/egui
+#### Fixed
+- Build on Windows
+- CI with current clippy versions
+
+### October 2026
+
+#### Added
+- Gesture-driven UI: drag on the image to set threshold or hue, edge panels for all actions, full-screen sheets
+- In-app gallery with viewer, editing and deleting
+- USB image browser, and export of selected sessions
+- Kiosk without a desktop: Raspberry Pi OS Lite with cage, plus automatic mounting of USB sticks
+- Halftone harpy logo and animated splash screen
+- Prompt to save before a new photo replaces an unsaved edit
+- `HARPY_APP_DIR` and `HARPY_USB_DIR` environment variables
+- CI with clippy and tests
+
+#### Changed
+- Sorting runs in parallel and off the UI thread, as do capture, export and update checks
+- Black and White modes sort by luminance instead of the red channel
+- Saving resets the hue, so the tint no longer stacks with every pass
+- "Exit App" is replaced by "Power off"
+- Default low-battery threshold is 6.4 V for the whole pack
+
+#### Removed
+- GTK file dialog, `tokio`, `lazy_static` and the X11 desktop setup
+
+#### Fixed
+- Low-battery shutdown never triggered, because "Discharging" was read as charging
+- Low-battery countdown continued after a charger was connected
+- Memory use grew without limit while the camera preview was not visible
+- "Pull & restart" was stopped before it could finish
+- "Restart app" did not restart the kiosk service
+- Failed captures and image loads gave no message
+
+### October to November 2025
+
+#### Added
+- Battery monitoring with a safe shutdown for UPS HATs
+- Developer menu with update check
+- USB export dialog that opens when a drive is plugged in, with optional deletion after copying
+
+#### Changed
+- Source split into `hardware`, `processing`, `session`, `system` and `ui`
+- Updates are pulled and rebuilt by a background script instead of blocking startup
+
+## [0.1.0] - 2025-10-22
+
+First version.
+
+- Horizontal, vertical and diagonal pixel sorting with threshold and hue controls
+- Live camera preview and capture through rpicam
+- Crop, and iterative sorting with one folder per session
+- USB export
+- Fullscreen touch interface with splash screen and sleep mode
