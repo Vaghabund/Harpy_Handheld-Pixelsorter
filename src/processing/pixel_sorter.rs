@@ -78,6 +78,8 @@ impl PixelSorter {
         Self
     }
 
+    // as_chunks needs Rust 1.88+; keep building with older toolchains on the Pi
+    #[allow(clippy::chunks_exact_to_as_chunks)]
     pub fn sort_pixels(
         &self,
         image: &RgbImage,
