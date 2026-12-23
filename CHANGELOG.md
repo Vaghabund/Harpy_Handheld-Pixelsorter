@@ -26,6 +26,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - An update whose build failed or was interrupted is offered again instead of showing as up to date
 - Cropping keeps the hue tint
 - The export screen no longer writes a test file to the USB drive on every frame; a drive is tested once when it appears
+- The export screen lists every session, so all of them can be selected or deselected
 - Build on Windows
 - CI with current clippy versions
 
