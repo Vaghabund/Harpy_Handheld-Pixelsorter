@@ -18,6 +18,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- Long lists in the gallery and USB browser scroll when dragged by a row or image
 - Build on Windows
 - CI with current clippy versions
 

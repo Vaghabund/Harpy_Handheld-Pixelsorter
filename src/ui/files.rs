@@ -551,7 +551,9 @@ fn big_row(ui: &mut egui::Ui, s: f32, text: &str, count: usize, strong: bool, do
     let small = theme::galley(&ctx, &count_text, theme::medium(13.0 * s), theme::GREY, 0.0);
     let reserve = small.size().x + 40.0 * s;
     let g = theme::galley_clipped(&ctx, text, theme::semibold(size * s), color, -0.04, width - reserve);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, g.size().y * 1.02), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, g.size().y * 1.02), egui::Sense::click_and_drag());
+    // Rows and tiles cover the scroll area, so pass finger drags on to it
+    ui.scroll_with_delta(Vec2::new(0.0, response.drag_delta().y));
     let color = if response.is_pointer_button_down_on() { theme::GREY } else { color };
     let p = ui.painter();
     p.galley_with_color(rect.min, g.clone(), color);
@@ -575,7 +577,9 @@ fn image_tile(
     s: f32,
 ) -> egui::Response {
     let label_h = if label.is_some() { 22.0 * s } else { 0.0 };
-    let (rect, response) = ui.allocate_exact_size(size + Vec2::new(0.0, label_h), egui::Sense::click());
+    let (rect, response) = ui.allocate_exact_size(size + Vec2::new(0.0, label_h), egui::Sense::click_and_drag());
+    // Rows and tiles cover the scroll area, so pass finger drags on to it
+    ui.scroll_with_delta(Vec2::new(0.0, response.drag_delta().y));
     if !ui.is_rect_visible(rect) {
         return response;
     }
@@ -643,5 +647,74 @@ mod tests {
     fn formats_session_titles() {
         assert_eq!(session_title("session_20261021_084818"), "21.10 08:48");
         assert_eq!(session_title("imported"), "imported");
+    }
+
+    use crate::processing::PixelSorter;
+    use egui::{Event, PointerButton, RawInput};
+
+    /// The gallery on a 1024x600 screen, driven by a finger
+    struct Touch {
+        app: PixelSorterApp,
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Touch {
+        fn frame(&mut self, events: Vec<Event>) {
+            self.time += 0.05;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 600.0)));
+            let input = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
+            let app = &mut self.app;
+            let _ = self.ctx.run(input, |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| app.render_file_screen(ui, ui.max_rect(), ctx));
+            });
+        }
+
+        fn press(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![Event::PointerMoved(pos)]);
+            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
+        }
+
+        fn tap(&mut self, pos: Pos2) {
+            self.press(pos, true);
+            self.press(pos, false);
+        }
+
+        fn drag_up(&mut self, from: Pos2, distance: f32) {
+            self.press(from, true);
+            for i in 1..=10 {
+                self.frame(vec![Event::PointerMoved(from - Vec2::new(0.0, distance * i as f32 / 10.0))]);
+            }
+            self.press(from - Vec2::new(0.0, distance), false);
+        }
+    }
+
+    #[test]
+    fn gallery_lists_scroll_when_dragged_by_their_items() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut app = PixelSorterApp::new(std::sync::Arc::new(PixelSorter::new()), None);
+        app.current_phase = Phase::Gallery;
+        app.files.sessions = (0..20)
+            .map(|i| SessionFolder {
+                name: format!("session_{i}"),
+                path: format!("s{i}").into(),
+                images: (0..20).map(|n| format!("s{i}/{n}.png").into()).collect(),
+            })
+            .collect();
+        let mut touch = Touch { app, ctx, time: 0.0 };
+        touch.frame(vec![]);
+        touch.frame(vec![]);
+
+        let (row, tile) = (Pos2::new(200.0, 140.0), Pos2::new(600.0, 160.0));
+        touch.drag_up(row + Vec2::new(0.0, 250.0), 200.0);
+        assert_eq!(touch.app.files.selected_session, 0, "a drag must not select");
+        touch.tap(row);
+        assert!(touch.app.files.selected_session > 1, "session list did not scroll");
+
+        touch.drag_up(tile + Vec2::new(0.0, 300.0), 290.0);
+        assert!(touch.app.files.viewer.is_none(), "a drag must not open an image");
+        touch.tap(tile);
+        assert!(touch.app.files.viewer.as_ref().is_some_and(|v| v.index > 1), "image grid did not scroll");
     }
 }
