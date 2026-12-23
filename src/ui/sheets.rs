@@ -327,39 +327,47 @@ impl PixelSorterApp {
         let lead = if digits.len() > 1 && digits.starts_with('0') { 1 } else { 0 };
         sheet.figure("Selected", &digits[..lead], &digits[lead..], "");
 
-        // Session rows with a dot toggle: red = selected, ring = not
+        // Session rows with a dot toggle: red = selected, ring = not.
+        // Three fit on the screen, the rest scroll.
         let left = sheet.rect.min.x + 48.0 * s;
         let right = sheet.rect.max.x - 48.0 * s;
         let row_h = 58.0 * s;
         let top = sheet.rect.min.y + 230.0 * s;
         let max_rows = 3;
-        for (i, (session, on)) in self.usb_export_choices.iter_mut().take(max_rows).enumerate() {
-            let y = top + i as f32 * row_h;
-            let row = Rect::from_min_max(Pos2::new(left, y), Pos2::new(right, y + row_h));
-            let response = sheet.ui.interact(row, sheet.ui.id().with(("export_row", i)), egui::Sense::click());
-            if response.clicked() {
-                *on = !*on;
-            }
-            let p = sheet.ui.painter();
-            p.line_segment([row.left_top(), row.right_top()], egui::Stroke::new(1.0_f32, LINE));
-            let color = if *on { Color32::WHITE } else { DIM };
-            let mut job = egui::text::LayoutJob::default();
-            job.append(&session_title(&session.name), 0.0, egui::TextFormat { font_id: theme::medium(26.0 * s), color, extra_letter_spacing: -0.5 * s, ..Default::default() });
-            job.append(&format!("  ({})", session.images.len()), 0.0, egui::TextFormat { font_id: theme::medium(13.0 * s), color: theme::GREY, ..Default::default() });
-            let g = ctx.fonts(|f| f.layout_job(job));
-            p.galley(Pos2::new(left, row.center().y - g.size().y / 2.0), g);
-            let dot = Pos2::new(right - 6.0 * s, row.center().y);
-            if *on {
-                p.circle_filled(dot, 6.0 * s, theme::RED);
-            } else {
-                p.circle_stroke(dot, 5.5 * s, egui::Stroke::new(1.0 * s, DIM));
-            }
-        }
-        let shown = self.usb_export_choices.len().min(max_rows);
-        let bottom = top + shown as f32 * row_h;
+        let total = self.usb_export_choices.len();
+        let bottom = top + total.min(max_rows) as f32 * row_h;
+        let list = Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom));
+        sheet.ui.allocate_ui_at_rect(list, |ui| {
+            egui::ScrollArea::vertical().id_source("export_sessions").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (session, on) in &mut self.usb_export_choices {
+                    let (row, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), egui::Sense::click_and_drag());
+                    // Rows cover the scroll area, so pass finger drags on to it
+                    ui.scroll_with_delta(Vec2::new(0.0, response.drag_delta().y));
+                    if response.clicked() {
+                        *on = !*on;
+                    }
+                    let p = ui.painter();
+                    p.line_segment([row.left_top(), row.right_top()], egui::Stroke::new(1.0_f32, LINE));
+                    let color = if *on { Color32::WHITE } else { DIM };
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(&session_title(&session.name), 0.0, egui::TextFormat { font_id: theme::medium(26.0 * s), color, extra_letter_spacing: -0.5 * s, ..Default::default() });
+                    job.append(&format!("  ({})", session.images.len()), 0.0, egui::TextFormat { font_id: theme::medium(13.0 * s), color: theme::GREY, ..Default::default() });
+                    let g = ctx.fonts(|f| f.layout_job(job));
+                    p.galley(Pos2::new(row.min.x, row.center().y - g.size().y / 2.0), g);
+                    let dot = Pos2::new(row.max.x - 6.0 * s, row.center().y);
+                    if *on {
+                        p.circle_filled(dot, 6.0 * s, theme::RED);
+                    } else {
+                        p.circle_stroke(dot, 5.5 * s, egui::Stroke::new(1.0 * s, DIM));
+                    }
+                }
+            });
+        });
         sheet.ui.painter().line_segment([Pos2::new(left, bottom), Pos2::new(right, bottom)], egui::Stroke::new(1.0_f32, LINE));
-        if self.usb_export_choices.len() > max_rows {
-            let more = caps(&ctx, &format!("+ {} older sessions (selected)", self.usb_export_choices.len() - max_rows), 11.0 * s, theme::GREY);
+        if total > max_rows {
+            let chosen = self.usb_export_choices.iter().filter(|(_, on)| *on).count();
+            let more = caps(&ctx, &format!("{} of {} sessions selected · scroll for more", chosen, total), 11.0 * s, theme::GREY);
             sheet.ui.painter().galley(Pos2::new(left, bottom + 10.0 * s), more);
         }
 
@@ -387,5 +395,72 @@ impl PixelSorterApp {
             self.show_usb_export_dialog = false;
             self.usb_export_delete_after = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::processing::PixelSorter;
+    use crate::session::library::SessionFolder;
+    use egui::{Event, PointerButton, RawInput};
+    use std::sync::Arc;
+
+    fn frame(app: &mut PixelSorterApp, ctx: &egui::Context, time: &mut f64, events: Vec<Event>) {
+        *time += 0.05;
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024.0, 600.0)));
+        let input = RawInput { screen_rect, time: Some(*time), events, ..Default::default() };
+        let _ = ctx.run(input, |ctx| app.render_sheets(ctx));
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    fn selection(app: &PixelSorterApp) -> Vec<bool> {
+        app.usb_export_choices.iter().map(|(_, on)| *on).collect()
+    }
+
+    #[test]
+    fn older_sessions_can_be_scrolled_to_and_deselected() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut app = PixelSorterApp::new(Arc::new(PixelSorter::new()), None);
+        app.show_usb_export_dialog = true;
+        app.usb_export_choices = (0..5)
+            .map(|i| (SessionFolder { name: format!("session_{i}"), path: format!("s{i}").into(), images: vec!["a.png".into()] }, true))
+            .collect();
+        let mut time = 0.0;
+        let row = |i: f32| Pos2::new(300.0, 230.0 + 58.0 * (i + 0.5));
+        frame(&mut app, &ctx, &mut time, vec![]);
+        frame(&mut app, &ctx, &mut time, vec![]);
+
+        // A tap toggles the first row
+        frame(&mut app, &ctx, &mut time, vec![Event::PointerMoved(row(0.0))]);
+        frame(&mut app, &ctx, &mut time, vec![button(row(0.0), true)]);
+        frame(&mut app, &ctx, &mut time, vec![button(row(0.0), false)]);
+        assert_eq!(selection(&app), [false, true, true, true, true]);
+
+        // Dragging up by two rows scrolls to the end and toggles nothing
+        frame(&mut app, &ctx, &mut time, vec![Event::PointerMoved(row(2.0))]);
+        frame(&mut app, &ctx, &mut time, vec![button(row(2.0), true)]);
+        for i in 1..=10 {
+            frame(&mut app, &ctx, &mut time, vec![Event::PointerMoved(row(2.0) - Vec2::new(0.0, 13.0 * i as f32))]);
+        }
+        let end = row(2.0) - Vec2::new(0.0, 130.0);
+        for _ in 0..5 {
+            frame(&mut app, &ctx, &mut time, vec![]); // Hold still: no fling
+        }
+        frame(&mut app, &ctx, &mut time, vec![button(end, false)]);
+        for _ in 0..20 {
+            frame(&mut app, &ctx, &mut time, vec![]);
+        }
+        assert_eq!(selection(&app), [false, true, true, true, true]);
+
+        // The last visible row is now the oldest session
+        frame(&mut app, &ctx, &mut time, vec![Event::PointerMoved(row(2.0))]);
+        frame(&mut app, &ctx, &mut time, vec![button(row(2.0), true)]);
+        frame(&mut app, &ctx, &mut time, vec![button(row(2.0), false)]);
+        assert_eq!(selection(&app), [false, true, true, true, false]);
     }
 }

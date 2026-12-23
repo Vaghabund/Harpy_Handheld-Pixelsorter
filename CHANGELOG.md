@@ -18,6 +18,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- The export screen lists every session, so all of them can be selected or deselected
 - Build on Windows
 - CI with current clippy versions
 

@@ -293,11 +293,12 @@ impl PixelSorterApp {
             }
         } else if export.clicked() {
             if self.prev_usb_present {
-                // Preselect just this session
+                // Preselect just this session and list it first
                 self.open_usb_export_dialog();
                 for (sess, on) in &mut self.usb_export_choices {
                     *on = sess.path == session_path;
                 }
+                self.usb_export_choices.sort_by_key(|(_, on)| !*on);
             } else {
                 self.show_message("❌ No USB drive found");
             }
