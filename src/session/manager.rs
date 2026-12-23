@@ -105,24 +105,22 @@ impl PixelSorterApp {
             return failed("❌ Export failed: No writable USB drive found".to_string());
         };
         let dest_path = usb_path.join("pixelsort_export");
-        let copied = match library::copy_sessions(sessions, &dest_path) {
-            Ok(copied) => copied,
+        let copied_files = match library::copy_sessions(sessions, &dest_path) {
+            Ok(files) => files,
             Err(e) => return failed(format!("❌ Export failed: Copy failed: {}", e)),
         };
+        let copied = copied_files.len();
         log::info!("Copied {} files to USB: {}", copied, dest_path.display());
 
         if !delete_after {
             return UsbExportResult { message: format!("✔ Exported {} images to USB!", copied), deleted_sessions: Vec::new() };
         }
-        let mut deleted_sessions = Vec::new();
-        for session in sessions {
-            match library::delete_session(session) {
-                Ok(()) => deleted_sessions.push(session.clone()),
-                Err(e) => {
-                    log::error!("Failed to delete {}: {}", session.display(), e);
-                    return UsbExportResult { message: format!("⚠ Exported but deletion failed: {}", e), deleted_sessions };
-                }
-            }
+        let deletion = library::delete_copied(&copied_files);
+        // Folders that received a new edit during the export are still there
+        let deleted_sessions: Vec<PathBuf> = sessions.iter().filter(|session| !session.exists()).cloned().collect();
+        if let Err(e) = deletion {
+            log::error!("Failed to delete exported images: {}", e);
+            return UsbExportResult { message: format!("⚠ Exported but deletion failed: {}", e), deleted_sessions };
         }
         log::info!("Deleted {} exported sessions", deleted_sessions.len());
         UsbExportResult { message: format!("✔ Exported {} images and deleted local copies!", copied), deleted_sessions }

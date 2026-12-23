@@ -18,6 +18,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- "Delete after copying" waits until the images are written to the USB drive, and keeps edits saved during the export
 - Build on Windows
 - CI with current clippy versions
 
