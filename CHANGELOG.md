@@ -18,6 +18,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Outdated battery guides in `docs/`
 
 #### Fixed
+- Comments after a value in `ups_config.toml`, as shown in the README, no longer reset that value to its default
 - Build on Windows
 - CI with current clippy versions
 
