@@ -15,12 +15,20 @@ pub enum SortTarget {
     Crop,
 }
 
+/// Images produced by a sort job
+pub struct SortOutput {
+    /// Sorted and tinted image to show and save
+    pub result: RgbImage,
+    /// Untinted image that replaces the source (crop only)
+    pub new_source: Option<RgbImage>,
+}
+
 /// A pixel sort running on a background thread
 pub struct SortJob {
     pub target: SortTarget,
     /// The result counts as an unsaved edit (false for the automatic re-sort after Iterate)
     pub marks_unsaved: bool,
-    pub task: BackgroundTask<anyhow::Result<RgbImage>>,
+    pub task: BackgroundTask<anyhow::Result<SortOutput>>,
 }
 
 impl PixelSorterApp {
@@ -41,23 +49,28 @@ impl PixelSorterApp {
         let algorithm = self.current_algorithm;
         let params = self.sorting_params.clone();
         let pixel_sorter = Arc::clone(&self.pixel_sorter);
-        // Tint is applied AFTER pixel sorting (as a visual effect only)
-        let tint_hue = (self.tint_enabled && params.color_tint > 0.0).then_some(params.color_tint);
+        let tint_hue = self.active_tint();
 
         self.start_sort_job(ctx, SortTarget::Preview, move || {
             let mut sorted = pixel_sorter.sort_pixels(&original, algorithm, &params)?;
             if let Some(hue) = tint_hue {
                 apply_tint_to_image(&mut sorted, hue);
             }
-            Ok(sorted)
+            Ok(SortOutput { result: sorted, new_source: None })
         });
+    }
+
+    /// Hue to tint with, if any. Tint is applied AFTER pixel sorting (as a visual effect only)
+    pub fn active_tint(&self) -> Option<f32> {
+        let hue = self.sorting_params.color_tint;
+        (self.tint_enabled && hue > 0.0).then_some(hue)
     }
 
     pub fn start_sort_job(
         &mut self,
         ctx: &egui::Context,
         target: SortTarget,
-        job: impl FnOnce() -> anyhow::Result<RgbImage> + Send + 'static,
+        job: impl FnOnce() -> anyhow::Result<SortOutput> + Send + 'static,
     ) {
         self.is_processing = true;
         self.sort_job = Some(SortJob {
@@ -90,7 +103,7 @@ impl PixelSorterApp {
         self.is_processing = false;
 
         match outcome {
-            Some(Ok(sorted)) => {
+            Some(Ok(SortOutput { result: sorted, new_source })) => {
                 if marks_unsaved {
                     self.has_unsaved_changes = true;
                 }
@@ -101,7 +114,7 @@ impl PixelSorterApp {
                     }
                     SortTarget::Crop => {
                         // Make the sorted cropped region the new full image
-                        self.original_image = Some(sorted.clone());
+                        self.original_image = new_source;
                         self.processed_image = Some(sorted.clone());
                         self.create_processed_texture(ctx, sorted);
 
@@ -171,7 +184,7 @@ fn blend_tint_preserve_luminance(original: &image::Rgb<u8>, tint: &image::Rgb<u8
     ])
 }
 
-fn apply_tint_to_image(image: &mut RgbImage, tint_hue: f32) {
+pub fn apply_tint_to_image(image: &mut RgbImage, tint_hue: f32) {
     let tint_color = crate::processing::pixel_sorter::hue_to_rgb_pixel(tint_hue);
     let strength = 0.2; // Strength for tinting
 

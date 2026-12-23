@@ -24,6 +24,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - "Delete after copying" waits until the images are written to the USB drive, and keeps edits saved during the export
 - Comments after a value in `ups_config.toml`, as shown in the README, no longer reset that value to its default
 - An update whose build failed or was interrupted is offered again instead of showing as up to date
+- Cropping keeps the hue tint
 - Build on Windows
 - CI with current clippy versions
 
