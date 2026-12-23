@@ -23,7 +23,18 @@ Kiosk app for a handheld pixel sorter: Raspberry Pi 5, 7" touchscreen, camera. W
 | Raspberry Pi camera | Any module supported by `rpicam-apps` |
 | UPS HAT (optional) | 2S Li-ion with an INA219-style voltage monitor, see [Battery](#battery) |
 | microSD card | 32 GB or more |
-| 3D-printed enclosure | Files are not in this repository yet |
+| 3D-printed enclosure | STL files in [`enclosure/`](enclosure), see below |
+
+### Enclosure
+
+| File | Part | Size (mm) |
+|---|---|---|
+| [`harpy-front.stl`](enclosure/harpy-front.stl) | Front frame around the screen | 223 × 133 × 17.5 |
+| [`harpy-case.stl`](enclosure/harpy-case.stl) | Main case | 223 × 133 × 49.5 |
+| [`harpy-camera-cover.stl`](enclosure/harpy-camera-cover.stl) | Rear cover with the camera mount | 133 × 66.4 × 25 |
+| [`harpy-stand.stl`](enclosure/harpy-stand.stl) | Display stand (optional) | 194.4 × 181.2 × 48 |
+
+Units are millimetres. The parts are not pre-oriented for printing, so set the orientation and supports in your slicer.
 
 ## Install on the Pi
 
@@ -100,6 +111,7 @@ src/
   session/       saving, session folders, USB export
   system/        paths, USB mounts, shutdown and restart, git updates
   ui/            app state, screens, gestures, panels, theme
+enclosure/       STL files for the 3D-printed case
 deployment/      kiosk service, launcher, setup and update scripts, udev rule
 ```
 
