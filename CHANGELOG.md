@@ -29,6 +29,7 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - The export screen lists every session, so all of them can be selected or deselected
 - Images larger than the graphics chip supports are scaled down instead of crashing the app
 - A crash in a background task shows a message instead of closing the app
+- The camera preview restarts by itself if the camera process stops
 - Build on Windows
 - CI with current clippy versions
 
