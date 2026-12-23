@@ -30,6 +30,8 @@ Notable changes to Harpy. The format is based on [Keep a Changelog](https://keep
 - Images larger than the graphics chip supports are scaled down instead of crashing the app
 - A crash in a background task shows a message instead of closing the app
 - The camera preview restarts by itself if the camera process stops
+- Sleep mode saves power: the camera stops and the screen is no longer redrawn constantly
+- Sleep mode, USB detection and the low-battery exit also work while an image is open and nobody touches the screen
 - Build on Windows
 - CI with current clippy versions
 

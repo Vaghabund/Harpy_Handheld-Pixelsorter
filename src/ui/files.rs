@@ -93,12 +93,7 @@ impl PixelSorterApp {
     }
 
     fn enter_file_screen(&mut self, phase: Phase) {
-        // The live preview isn't visible here; stop decoding camera frames
-        if let Some(camera) = &self.camera_controller {
-            if let Ok(mut camera) = camera.try_lock() {
-                camera.stop_streaming();
-            }
-        }
+        self.stop_camera_preview();
         self.current_phase = phase;
     }
 

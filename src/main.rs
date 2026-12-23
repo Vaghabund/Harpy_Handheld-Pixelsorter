@@ -67,6 +67,7 @@ fn main() -> Result<()> {
         Box::new(|cc| {
             // Setup egui style for touch interface
             setup_touch_style(&cc.egui_ctx);
+            crate::ui::background::start_heartbeat(&cc.egui_ctx, std::time::Duration::from_secs(2));
             
             Box::new(PixelSorterApp::new(
                 pixel_sorter,

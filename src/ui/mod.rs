@@ -321,12 +321,14 @@ impl eframe::App for PixelSorterApp {
         let idle_duration = self.last_interaction_time.elapsed().as_secs();
         if !self.is_sleeping && idle_duration >= 300 {
             self.is_sleeping = true;
+            // The preview restarts streaming itself after waking
+            self.stop_camera_preview();
         }
         
         // If sleeping, show sleep screen
         if self.is_sleeping {
+            // Static image: touches and the heartbeat trigger the next frame
             self.render_sleep_screen(ctx);
-            ctx.request_repaint();
             return;
         }
         
